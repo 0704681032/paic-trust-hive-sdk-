@@ -1,46 +1,64 @@
-package com.paic.trust.hive.parser;
+package com.paic.trust.hive.cli;
 
+import com.paic.trust.hive.HiveSqlParser;
+import com.paic.trust.hive.model.FieldInfo;
+import com.paic.trust.hive.model.ParseResult;
+import com.paic.trust.hive.model.TableFieldGroup;
 
 import java.util.List;
 import java.util.Scanner;
 
-public class ParserMain {
+/**
+ * Interactive command-line front-end for {@link HiveSqlParser}.
+ *
+ * <p>Usage:
+ * <ul>
+ *   <li>{@code java -jar hive-sql-parser.jar "SELECT ..."} — parse one SQL string given as args</li>
+ *   <li>{@code java -jar hive-sql-parser.jar} — enter REPL; type {@code exit} to quit</li>
+ * </ul>
+ */
+public final class ParserMain {
+
+    private ParserMain() {
+    }
 
     public static void main(String[] args) {
-        DruidHiveSqlParser parser = new DruidHiveSqlParser();
+        HiveSqlParser parser = HiveSqlParser.forHive();
 
         if (args.length > 0) {
-            // 命令行参数模式
-            String sql = String.join(" ", args);
-            parseAndPrint(parser, sql);
+            parseAndPrint(parser, String.join(" ", args));
         } else {
-            // 交互模式
-            System.out.println("Hive SQL Parser SDK");
-            System.out.println("Enter SQL statements (type 'exit' to quit):");
-            System.out.println("Multiple statements should be separated by ';'");
-            System.out.println();
-
-            Scanner scanner = new Scanner(System.in);
-            while (true) {
-                System.out.print("SQL> ");
-                String input = scanner.nextLine();
-                if ("exit".equalsIgnoreCase(input.trim())) {
-                    break;
-                }
-                if (!input.trim().isEmpty()) {
-                    parseAndPrint(parser, input);
-                }
-            }
-            scanner.close();
+            repl(parser);
         }
     }
 
-    private static void parseAndPrint(DruidHiveSqlParser parser, String sql) {
+    private static void repl(HiveSqlParser parser) {
+        System.out.println("Hive SQL Parser SDK");
+        System.out.println("Enter SQL statements (type 'exit' to quit):");
+        System.out.println("Multiple statements may be separated by ';'");
+        System.out.println();
+
+        Scanner scanner = new Scanner(System.in);
+        while (true) {
+            System.out.print("SQL> ");
+            String input = scanner.nextLine();
+            String trimmed = input.trim();
+            if ("exit".equalsIgnoreCase(trimmed)) {
+                break;
+            }
+            if (!trimmed.isEmpty()) {
+                parseAndPrint(parser, input);
+            }
+        }
+        scanner.close();
+    }
+
+    private static void parseAndPrint(HiveSqlParser parser, String sql) {
         try {
-            List<SqlParseResult> results = parser.parseMultipleSql(sql);
+            List<ParseResult> results = parser.parseAll(sql);
 
             for (int i = 0; i < results.size(); i++) {
-                SqlParseResult result = results.get(i);
+                ParseResult result = results.get(i);
                 System.out.println("=== Statement " + (i + 1) + " ===");
 
                 if (result.hasError()) {
@@ -56,6 +74,7 @@ public class ParserMain {
                 for (TableFieldGroup group : result.getTableFieldGroups()) {
                     System.out.println("  Table: " + group.getTableName() +
                             (group.getTableAlias() != null ? " (alias: " + group.getTableAlias() + ")" : "") +
+                            " [" + (group.getOperationType() != null ? group.getOperationType() : "?") + "]" +
                             " [Order: " + group.getTableOrder() + "]");
 
                     for (FieldInfo field : group.getFields()) {

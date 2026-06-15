@@ -1,4 +1,6 @@
 target/
+dependency-reduced-pom.xml
+cp.txt
 !.mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

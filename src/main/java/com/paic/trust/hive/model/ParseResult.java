@@ -1,39 +1,53 @@
-package com.paic.trust.hive.parser;
+package com.paic.trust.hive.model;
 
 import lombok.*;
 
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * The outcome of parsing a single SQL statement: the resolved tables/fields,
+ * the operation verb, and any parse error.
+ */
 @Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class SqlParseResult {
+public class ParseResult {
+
     private String sql;
+
+    /** 0-based index of this statement within a multi-statement input. */
     private int statementIndex;
+
+    /** Normalised operation verb (e.g. {@code SELECT}, {@code INSERT}, {@code CREATE}). */
+    private String operationType;
+
     @Builder.Default
     private List<TableFieldGroup> tableFieldGroups = new ArrayList<>();
+
+    /** Non-null when parsing failed; null on success. */
     private String error;
-    private String operationType;
 
     public boolean hasError() {
         return error != null && !error.isEmpty();
     }
 
-    /**
-     * 创建重复字符的字符串 (Java 8兼容)
-     */
-    private String repeat(String str, int times) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < times; i++) {
-            sb.append(str);
+    /** Number of tables resolved (0 on error). */
+    public int tableCount() {
+        return tableFieldGroups == null ? 0 : tableFieldGroups.size();
+    }
+
+    /** Total number of distinct fields across all tables (0 on error). */
+    public int fieldCount() {
+        if (tableFieldGroups == null) {
+            return 0;
         }
-        return sb.toString();
+        return tableFieldGroups.stream().mapToInt(g -> g.getFields() == null ? 0 : g.getFields().size()).sum();
     }
 
     /**
-     * 美化输出解析结果
+     * Pretty, human-readable rendering with emoji markers (for CLI/demo use).
      */
     public String toPrettyString() {
         StringBuilder sb = new StringBuilder();
@@ -45,19 +59,25 @@ public class SqlParseResult {
         }
 
         sb.append("📋 Operation: ").append(operationType != null ? operationType : "UNKNOWN").append("\n");
-        String displaySql = sql.length() > 100 ? sql.substring(0, 100) + "..." : sql;
-        sb.append("📝 SQL: ").append(displaySql).append("\n");
-        sb.append("\n");
+        String safeSql = sql == null ? "" : sql;
+        String displaySql = safeSql.length() > 100 ? safeSql.substring(0, 100) + "..." : safeSql;
+        sb.append("📝 SQL: ").append(displaySql).append("\n\n");
 
         sb.append("📊 Tables and Fields (sorted by execution order):\n");
-        sb.append(repeat("=", 50)).append("\n");
+        sb.append("=".repeat(50)).append("\n");
+
+        if (tableFieldGroups == null || tableFieldGroups.isEmpty()) {
+            sb.append("   ⚠️  No tables found\n");
+            return sb.toString();
+        }
 
         for (TableFieldGroup group : tableFieldGroups) {
             sb.append("📦 Table: ").append(group.getTableName())
                     .append(group.getTableAlias() != null ? " (alias: " + group.getTableAlias() + ")" : "")
+                    .append(group.getOperationType() != null ? " [" + group.getOperationType() + "]" : "")
                     .append(" [Order: ").append(group.getTableOrder()).append("]\n");
 
-            if (group.getFields().isEmpty()) {
+            if (group.getFields() == null || group.getFields().isEmpty()) {
                 sb.append("   ⚠️  No fields found\n");
             } else {
                 for (FieldInfo field : group.getFields()) {
@@ -78,18 +98,12 @@ public class SqlParseResult {
     }
 
     /**
-     * 简洁版输出
+     * Compact one-line summary.
      */
     public String toSimpleString() {
         if (hasError()) {
             return "Statement " + statementIndex + " - Error: " + error;
         }
-
-        StringBuilder sb = new StringBuilder();
-        sb.append("Statement ").append(statementIndex).append(": ");
-        sb.append(tableFieldGroups.size()).append(" tables | ");
-        int totalFields = tableFieldGroups.stream().mapToInt(g -> g.getFields().size()).sum();
-        sb.append(totalFields).append(" fields");
-        return sb.toString();
+        return "Statement " + statementIndex + ": " + tableCount() + " tables | " + fieldCount() + " fields";
     }
 }

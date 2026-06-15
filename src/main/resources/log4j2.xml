@@ -6,7 +6,10 @@
         </Console>
     </Appenders>
     <Loggers>
-        <Logger name="com.paic.trust.hive.parser" level="INFO" additivity="false">
+        <Logger name="com.paic.trust.hive" level="INFO" additivity="false">
+            <AppenderRef ref="Console"/>
+        </Logger>
+        <Logger name="com.alibaba.druid" level="WARN" additivity="false">
             <AppenderRef ref="Console"/>
         </Logger>
         <Root level="WARN">
