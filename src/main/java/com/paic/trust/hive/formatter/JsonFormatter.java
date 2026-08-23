@@ -6,6 +6,7 @@ import com.paic.trust.hive.model.FieldInfo;
 import com.paic.trust.hive.model.ParseResult;
 import com.paic.trust.hive.model.TableFieldGroup;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +51,7 @@ public final class JsonFormatter {
 
     /** Builds a stable, model-independent map representation (useful for direct logging). */
     public static List<Map<String, Object>> asJson(ParseResult... results) {
-        List<Map<String, Object>> out = new java.util.ArrayList<>(results.length);
+        List<Map<String, Object>> out = new ArrayList<>(results.length);
         for (ParseResult r : results) {
             out.add(toMap(r));
         }
@@ -65,11 +66,14 @@ public final class JsonFormatter {
         if (result.hasError()) {
             map.put("error", result.getError());
         }
+        if (result.hasWarning()) {
+            map.put("warning", result.getWarning());
+        }
         if (result.getSql() != null) {
             map.put("sql", result.getSql());
         }
 
-        List<Map<String, Object>> tables = new java.util.ArrayList<>();
+        List<Map<String, Object>> tables = new ArrayList<>();
         for (TableFieldGroup g : result.getTableFieldGroups()) {
             Map<String, Object> t = new LinkedHashMap<>();
             t.put("tableName", g.getTableName());
@@ -79,7 +83,7 @@ public final class JsonFormatter {
             t.put("operationType", g.getOperationType() != null ? g.getOperationType().name() : null);
             t.put("tableOrder", g.getTableOrder());
 
-            List<Map<String, Object>> cols = new java.util.ArrayList<>();
+            List<Map<String, Object>> cols = new ArrayList<>();
             for (FieldInfo f : g.getFields()) {
                 Map<String, Object> c = new LinkedHashMap<>();
                 c.put("name", f.getFieldName());

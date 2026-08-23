@@ -32,6 +32,7 @@
     <lombok.version>1.18.34</lombok.version>
     <junit.version>5.10.2</junit.version>
     <log4j.version>2.23.1</log4j.version>
+    <slf4j.version>1.7.36</slf4j.version>
     <guava.version>33.2.1-jre</guava.version>
   </properties>
 
@@ -44,11 +45,13 @@
       <version>${druid.version}</version>
     </dependency>
 
-    <!-- Guava: runtime dependency of Druid's SELECT parser (not declared transitive by Druid) -->
+    <!-- Guava: runtime dependency of Druid's SELECT parser (not declared transitive by Druid).
+         Runtime scope: the SDK itself never compiles against Guava. -->
     <dependency>
       <groupId>com.google.guava</groupId>
       <artifactId>guava</artifactId>
       <version>${guava.version}</version>
+      <scope>runtime</scope>
     </dependency>
 
     <!-- Jackson for JSON conversion -->
@@ -70,7 +73,7 @@
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-api</artifactId>
-      <version>1.7.36</version>
+      <version>${slf4j.version}</version>
     </dependency>
     <dependency>
       <groupId>org.apache.logging.log4j</groupId>

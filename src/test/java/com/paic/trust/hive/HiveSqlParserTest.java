@@ -226,6 +226,111 @@ class HiveSqlParserTest {
         }
     }
 
+    // ---- column ordering & wildcard -----------------------------------------
+
+    @Nested
+    @DisplayName("column ordering & wildcard extraction")
+    class Ordering {
+
+        @Test
+        @DisplayName("field order follows textual first-occurrence sequence")
+        void fieldOrderFollowsFirstOccurrence() {
+            ParseResult r = parser.parse("SELECT b_col, a_col FROM t");
+
+            TableFieldGroup t = table(r, "t");
+            assertEquals(List.of("b_col", "a_col"), fields(t));
+            assertEquals(1, t.getFields().get(0).getOrder());
+            assertEquals(2, t.getFields().get(1).getOrder());
+        }
+
+        @Test
+        @DisplayName("SELECT * is normalised to ALL_COLUMNS")
+        void wildcardBecomesAllColumns() {
+            ParseResult r = parser.parse("SELECT * FROM emp");
+            assertFalse(r.hasError());
+            assertTrue(fields(table(r, "emp")).contains("ALL_COLUMNS"));
+        }
+    }
+
+    // ---- more DML/DDL coverage ----------------------------------------------
+
+    @Nested
+    @DisplayName("additional DML/DDL coverage")
+    class MoreDmlDdl {
+
+        @Test
+        @DisplayName("INSERT ... VALUES marks target table WRITE")
+        void insertValues() {
+            ParseResult r = parser.parse("INSERT INTO tgt VALUES (1, 'a')");
+            assertEquals("INSERT", r.getOperationType());
+            assertEquals(OperationType.WRITE, table(r, "tgt").getOperationType());
+        }
+
+        @Test
+        @DisplayName("TRUNCATE TABLE marks the table DROP (consistent with fromVerb)")
+        void truncateTable() {
+            ParseResult r = parser.parse("TRUNCATE TABLE t3");
+            assertEquals("TRUNCATE", r.getOperationType());
+            assertEquals(OperationType.DROP, table(r, "t3").getOperationType());
+        }
+
+        @Test
+        @DisplayName("UPDATE marks the target table WRITE")
+        void updateStatement() {
+            ParseResult r = parser.parse("UPDATE acct SET bal = 0 WHERE id = 1");
+            assertEquals("UPDATE", r.getOperationType());
+            assertEquals(OperationType.WRITE, table(r, "acct").getOperationType());
+        }
+
+        @Test
+        @DisplayName("CREATE TABLE AS SELECT resolves target (CREATE) and source (READ)")
+        void createTableAsSelect() {
+            ParseResult r = parser.parse("CREATE TABLE tgt2 AS SELECT a FROM src2");
+            assertEquals("CREATE", r.getOperationType());
+            TableFieldGroup target = table(r, "tgt2");
+            TableFieldGroup source = table(r, "src2");
+            assertEquals(OperationType.CREATE, target.getOperationType());
+            assertEquals(OperationType.READ, source.getOperationType());
+            // Orders must be stable, positive and distinct (textual order is a Druid-internal detail)
+            assertTrue(target.getTableOrder() > 0);
+            assertTrue(source.getTableOrder() > 0);
+            assertNotEquals(target.getTableOrder(), source.getTableOrder());
+        }
+    }
+
+    // ---- error & warning surfacing -------------------------------------------
+
+    @Nested
+    @DisplayName("error & warning surfacing")
+    class Diagnostics {
+
+        @Test
+        @DisplayName("parse() on malformed SQL returns an error result instead of empty/throwing")
+        void malformedParseYieldsErrorResult() {
+            ParseResult r = parser.parse("SELECT FROM WHERE !!!");
+            assertTrue(r.hasError());
+            assertTrue(r.getError().startsWith("Parse error"), r.getError());
+        }
+
+        @Test
+        @DisplayName("parseAll() on malformed SQL yields a single error result")
+        void malformedParseAllYieldsErrorResult() {
+            List<ParseResult> rs = assertDoesNotThrow(() -> parser.parseAll("SELECT FROM WHERE !!!"));
+            assertEquals(1, rs.size());
+            assertTrue(rs.get(0).hasError());
+        }
+
+        @Test
+        @DisplayName("parse() with multiple statements sets a warning, not an error")
+        void multiStatementParseSetsWarningNotError() {
+            ParseResult r = parser.parse("SELECT a FROM t1; SELECT b FROM t2");
+            assertFalse(r.hasError(), () -> "unexpected error: " + r.getError());
+            assertTrue(r.hasWarning());
+            assertTrue(r.getWarning().contains("parseAll"));
+            table(r, "t1");
+        }
+    }
+
     // ---- JSON formatter -----------------------------------------------------
 
     @Test

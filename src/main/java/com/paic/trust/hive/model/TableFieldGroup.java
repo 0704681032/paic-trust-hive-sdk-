@@ -35,6 +35,9 @@ public class TableFieldGroup {
      * Sorts the fields by their execution order, then by name for stable output.
      */
     public void sortFieldsByOrder() {
+        if (fields == null) {
+            return;
+        }
         fields.sort(Comparator
                 .comparingInt((FieldInfo f) -> f.getOrder())
                 .thenComparing(f -> f.getFieldName() == null ? "" : f.getFieldName()));

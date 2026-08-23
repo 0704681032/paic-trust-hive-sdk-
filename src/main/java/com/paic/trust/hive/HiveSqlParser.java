@@ -19,6 +19,8 @@ import java.util.*;
  * than fragile hand-written AST traversal. Statement splitting uses Druid's own parser,
  * which correctly handles {@code ;} inside string literals and comments.
  *
+ * <p>Instances are stateless and therefore thread-safe; a single instance may be shared.
+ *
  * <pre>
  *   HiveSqlParser parser = HiveSqlParser.forHive();
  *   ParseResult r   = parser.parse("SELECT a FROM t WHERE b &gt; 1");
@@ -31,7 +33,7 @@ public final class HiveSqlParser {
     private final DbType dialect;
 
     private HiveSqlParser(DbType dialect) {
-        this.dialect = dialect;
+        this.dialect = Objects.requireNonNull(dialect, "dialect");
     }
 
     /** Creates a parser configured for the Hive dialect. */
@@ -40,18 +42,34 @@ public final class HiveSqlParser {
     }
 
     /**
+     * Creates a parser for an explicit Druid {@link DbType}, e.g. for cross-dialect use
+     * ({@code DbType.mysql}, {@code DbType.odps}, ...). Prefer {@link #forHive()} normally.
+     */
+    public static HiveSqlParser of(DbType dialect) {
+        return new HiveSqlParser(dialect);
+    }
+
+    /**
      * Parses a possibly multi-statement SQL string and returns one result per statement.
      *
      * <p>Statement boundaries are determined by Druid's parser, so a {@code ;} that
-     * appears inside a string literal or comment does NOT split the input.
+     * appears inside a string literal or comment does NOT split the input. If the input
+     * cannot be parsed at all, a single result carrying the parse error is returned
+     * (this method never throws and never returns {@code null}).
      */
     public List<ParseResult> parseAll(String sql) {
         if (sql == null || sql.trim().isEmpty()) {
             return Collections.emptyList();
         }
 
-        List<SQLStatement> statements = safeSplit(sql);
-        if (statements.isEmpty()) {
+        List<SQLStatement> statements;
+        try {
+            statements = SQLUtils.parseStatements(sql, dialect);
+        } catch (Exception e) {
+            log.warn("Failed to parse SQL: {}", e.getMessage());
+            return List.of(errorResult(sql, 0, e));
+        }
+        if (statements == null || statements.isEmpty()) {
             return Collections.emptyList();
         }
 
@@ -64,37 +82,43 @@ public final class HiveSqlParser {
 
     /**
      * Parses a single SQL statement. If the input contains multiple statements, only
-     * the first is parsed and the rest are reported in the result's error message.
+     * the first is parsed and the rest are noted in the result's warning (the result
+     * is not flagged as an error). Use {@link #parseAll(String)} for multi-statement input.
      */
     public ParseResult parse(String sql) {
         if (sql == null || sql.trim().isEmpty()) {
             return ParseResult.builder().sql(sql).error("SQL is null or empty").build();
         }
 
-        List<SQLStatement> statements = safeSplit(sql);
-        if (statements.isEmpty()) {
+        List<SQLStatement> statements;
+        try {
+            statements = SQLUtils.parseStatements(sql, dialect);
+        } catch (Exception e) {
+            log.warn("Failed to parse SQL: {}", e.getMessage());
+            return errorResult(sql, 0, e);
+        }
+        if (statements == null || statements.isEmpty()) {
             return ParseResult.builder().sql(sql).error("No parseable SQL statement found").build();
         }
 
         ParseResult first = parseStatement(statements.get(0), 0);
         first.setSql(sql);
         if (statements.size() > 1) {
-            String warn = "Input contained " + statements.size()
-                    + " statements; only the first was parsed. Use parseAll() for multi-statement input.";
-            first.setError(first.hasError() ? first.getError() + " | " + warn : warn);
+            first.setWarning("Input contained " + statements.size()
+                    + " statements; only the first was parsed. Use parseAll() for multi-statement input.");
         }
         return first;
     }
 
-    /** Uses Druid's parser to split the input into statements, capturing parse errors. */
-    private List<SQLStatement> safeSplit(String sql) {
-        try {
-            List<SQLStatement> stmts = SQLUtils.parseStatements(sql, dialect);
-            return stmts == null ? Collections.emptyList() : stmts;
-        } catch (Exception e) {
-            log.warn("Failed to split SQL into statements: {}", e.getMessage());
-            return Collections.emptyList();
-        }
+    /** Builds an error result for input that could not be parsed at all. */
+    private static ParseResult errorResult(String sql, int index, Exception cause) {
+        String message = cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName();
+        return ParseResult.builder()
+                .sql(sql)
+                .statementIndex(index)
+                .error("Parse error: " + message)
+                .tableFieldGroups(new ArrayList<>())
+                .build();
     }
 
     private ParseResult parseStatement(SQLStatement stmt, int index) {
@@ -106,16 +130,18 @@ public final class HiveSqlParser {
 
             b.operationType(detectOperationVerb(stmt));
 
-            // Look up per-table TableStat (operation counters) once.
-            Map<String, TableStat> tableStats = new HashMap<>();
+            // Look up per-table TableStat (operation counters) once. LinkedHashMap keeps
+            // the tableOrder assignment below deterministic across runs.
+            Map<String, TableStat> tableStats = new LinkedHashMap<>();
             for (Map.Entry<TableStat.Name, TableStat> e : visitor.getTables().entrySet()) {
                 tableStats.put(e.getKey().getName(), e.getValue());
             }
 
             // Group columns by owning table, preserving first-occurrence order.
             Map<String, TableFieldGroup> groups = new LinkedHashMap<>();
-            Map<String, Integer> fieldOrder = new HashMap<>();
+            Map<String, Integer> fieldSeq = new HashMap<>();
             int[] tableCounter = {0};
+            int[] fieldCounter = {0};
 
             for (TableStat.Column column : visitor.getColumns()) {
                 String table = normalizeTable(column.getTable());
@@ -127,7 +153,9 @@ public final class HiveSqlParser {
                         .build());
 
                 String fieldName = normalizeColumn(column.getName());
-                int order = fieldOrder.merge(table + '.' + fieldName, 1, Integer::sum);
+                // Druid reports each distinct column once; assign a stable 1-based
+                // sequence on first sight so fields keep their textual order.
+                int order = fieldSeq.computeIfAbsent(table + '.' + fieldName, k -> ++fieldCounter[0]);
                 group.getFields().add(FieldInfo.builder()
                         .fieldName(fieldName)
                         .fieldType(fieldTypeOf(column))
@@ -143,6 +171,12 @@ public final class HiveSqlParser {
                         .tableOrder(++tableCounter[0])
                         .fields(new ArrayList<>())
                         .build());
+            }
+
+            // Druid counts TRUNCATE as a delete-style mode; surface it as DROP to stay
+            // consistent with OperationType.fromVerb and the documented semantics.
+            if (stmt instanceof SQLTruncateStatement) {
+                groups.values().forEach(g -> g.setOperationType(OperationType.DROP));
             }
 
             for (TableFieldGroup g : groups.values()) {
@@ -190,7 +224,12 @@ public final class HiveSqlParser {
         return OperationType.READ;
     }
 
-    /** Picks the most informative clause type for a column. */
+    /**
+     * Picks the most informative clause type for a column.
+     *
+     * <p>Order-by columns are not attributed by Druid's {@code SchemaStatVisitor},
+     * so {@link FieldInfo.FieldType#ORDER_BY_FIELD} is never produced here.
+     */
     private FieldInfo.FieldType fieldTypeOf(TableStat.Column column) {
         if (column.isWhere()) return FieldInfo.FieldType.WHERE_FIELD;
         if (column.isJoin()) return FieldInfo.FieldType.JOIN_FIELD;

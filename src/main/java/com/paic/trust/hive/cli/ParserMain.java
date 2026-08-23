@@ -6,6 +6,7 @@ import com.paic.trust.hive.model.ParseResult;
 import com.paic.trust.hive.model.TableFieldGroup;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Scanner;
 
 /**
@@ -41,7 +42,14 @@ public final class ParserMain {
         Scanner scanner = new Scanner(System.in);
         while (true) {
             System.out.print("SQL> ");
-            String input = scanner.nextLine();
+            System.out.flush();
+            String input;
+            try {
+                input = scanner.nextLine();
+            } catch (NoSuchElementException eof) {
+                // stdin closed (Ctrl+D / piped input exhausted) — treat as exit
+                break;
+            }
             String trimmed = input.trim();
             if ("exit".equalsIgnoreCase(trimmed)) {
                 break;

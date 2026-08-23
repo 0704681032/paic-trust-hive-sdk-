@@ -23,13 +23,21 @@ public class FieldInfo {
     /** Where in the statement this column was referenced. */
     private FieldType fieldType;
 
-    /** 1-based position of first occurrence within the statement (0 if unknown). */
+    /**
+     * 1-based sequence reflecting the column's first-occurrence position among this
+     * table's fields within the statement (0 if unknown).
+     */
     private int order;
 
     /** Full textual expression for computed columns (e.g. {@code AVG(salary) * 1.1}), else null. */
     private String expression;
 
-    /** SQL clause in which a column was referenced. */
+    /**
+     * SQL clause in which a column was referenced.
+     *
+     * <p>Note: {@link #ORDER_BY_FIELD} is currently reserved — Druid's
+     * {@code SchemaStatVisitor} does not attribute order-by columns to tables.
+     */
     public enum FieldType {
         SELECT_FIELD,
         WHERE_FIELD,

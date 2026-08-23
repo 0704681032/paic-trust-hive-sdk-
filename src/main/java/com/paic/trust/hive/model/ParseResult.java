@@ -29,8 +29,15 @@ public class ParseResult {
     /** Non-null when parsing failed; null on success. */
     private String error;
 
+    /** Non-null when parsing succeeded but something noteworthy happened (e.g. multi-statement truncation). */
+    private String warning;
+
     public boolean hasError() {
         return error != null && !error.isEmpty();
+    }
+
+    public boolean hasWarning() {
+        return warning != null && !warning.isEmpty();
     }
 
     /** Number of tables resolved (0 on error). */
@@ -59,6 +66,9 @@ public class ParseResult {
         }
 
         sb.append("📋 Operation: ").append(operationType != null ? operationType : "UNKNOWN").append("\n");
+        if (hasWarning()) {
+            sb.append("⚠️  Warning: ").append(warning).append("\n");
+        }
         String safeSql = sql == null ? "" : sql;
         String displaySql = safeSql.length() > 100 ? safeSql.substring(0, 100) + "..." : safeSql;
         sb.append("📝 SQL: ").append(displaySql).append("\n\n");
